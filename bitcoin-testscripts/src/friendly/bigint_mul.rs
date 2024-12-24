@@ -381,6 +381,7 @@ mod tests {
         bigint::{window::NonNativeWindowedBigIntImpl, U254Windowed},
         traits::{comparable::Comparable, integer::NonNativeInteger},
     };
+    use seq_macro::seq;
 
     #[test]
     fn test_u254_verify() {
@@ -492,6 +493,8 @@ mod tests {
         for (i, shard) in split_result.shards.iter().enumerate() {
             println!("Shard {i} length: {} bytes", shard.len());
         }
+
+        println!("Complexity index is {}", split_result.complexity_index());
 
         // Checking the last state (which must be equal to the result of the multiplication)
         let last_state = split_result.must_last_state();
@@ -665,5 +668,15 @@ mod tests {
 
             assert!(result.success, "verification has failed");
         }
+    }
+
+    /// Executes the given script and builds a table with disprove
+    /// script sizes for different number of bits and window sizes
+    #[test]
+    fn print_performance_table() {
+        let mut prng = ChaCha20Rng::seed_from_u64(0);
+        let num_1: BigUint = prng.sample(RandomBits::new(254));
+        println!("{:?}", num_1.to_str_radix(16));
+        println!("{:?}", U254::OP_PUSH_U32LESLICE(&num_1.to_u32_digits()).to_asm_string())
     }
 }

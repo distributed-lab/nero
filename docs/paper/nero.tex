@@ -74,7 +74,7 @@
   \email{dmytro.zakharov@distributedlab.com},
 \email{kyrylo.baybula@distributedlab.com}}
 \title[Verifiable Computation on
-Bitcoin]{\nero: BitVM2-Based Generic
+Bitcoin]{$\mathcal{N}\mathfrak{e}\mathcal{R}O$: BitVM2-Based Generic
 Optimistic Verifiable Computation on Bitcoin}
 
 \hypersetup{
@@ -91,10 +91,9 @@ Optimistic Verifiable Computation on Bitcoin}
   \vtop{\offinterlineskip
     \setbox0=\hbox{B}%
     \setbox2=\hbox to\wd0{\hfil\hskip-.03em
-    \vrule height .3ex width .15ex\hskip .08em
+      \vrule height .3ex width .15ex\hskip .08em
     \vrule height .3ex width .15ex\hfil}
-    \vbox{\copy2\box0}\box2}}
-
+\vbox{\copy2\box0}\box2}}
 
 \usepackage{biblatex}
 \addbibresource{refs.bib}
@@ -369,16 +368,72 @@ finding \textit{valid} $f_1,\dots,f_n$ such that $f = f_1 \parallel f_{2}
   \end{empheqboxed}
 \end{example}
 
+\begin{example}
+  Consider a fairly simple program $f$:
+  \begin{equation*}
+    f(a,b) = 25a^2b^2(a+b)^2
+  \end{equation*}
+
+  Additionally, assume that we can abstract the multiplication operation
+  via the opcode \texttt{OP\_MUL} (which, in fact, is already natively
+    implemented in Bitcoin Script, although the size of such script
+  for two 254-bit numbers exceeds 60kB).
+  Then, the implementation of $f$ in Bitcoin Script could be:
+  \begin{empheqboxed}
+    \begin{align*}
+      &\elem{a} \elem{b} \opcode{\texttt{OP\_2DUP}}
+      \opcode{\texttt{OP\_ADD}} \opcode{\texttt{OP\_MUL}}
+      \opcode{\texttt{OP\_MUL}}
+      \opcode{\texttt{OP\_DUP}} \opcode{\texttt{OP\_DUP}} \\&
+      \opcode{\texttt{OP\_ADD}} \opcode{\texttt{OP\_DUP}}
+      \opcode{\texttt{OP\_ADD}} \opcode{\texttt{OP\_ADD}}
+      \opcode{\texttt{OP\_DUP}} \opcode{\texttt{OP\_MUL}}
+    \end{align*}
+  \end{empheqboxed}
+
+  Fairly complex, right? Let us split the function into three shards
+  $\textcolor{red!80!white}{f_1}$, $\textcolor{blue}{f_2}$, and
+  $\textcolor{green!60!black}{f_3}$:
+  \begin{align*}
+    \textcolor{red!80!white}{f_1}(x,y) = xy(x+y), \quad
+    \textcolor{blue}{f_2}(z) = 5z, \quad
+    \textcolor{green!60!black}{f_3}(w) = w^2
+  \end{align*}
+
+  This way, it is fairly easy to see that $f(a,b) =
+  \textcolor{green!60!black}{f_3} \circ \textcolor{blue}{f_2} \circ
+  \textcolor{red!80!white}{f_1}(a,b)$. In turn, in Bitcoin
+  script we can represent $f$ as $\textcolor{red!80!white}{f_1}
+  \parallel \textcolor{blue}{f_2} \parallel \textcolor{green!60!black}{f_3}$:
+  \begin{empheqboxed}
+    \begin{align*}
+      &\elem{a} \elem{b}
+      \textcolor{red!80!white}{\opcode{\texttt{OP\_2DUP}}
+        \opcode{\texttt{OP\_ADD}} \opcode{\texttt{OP\_MUL}}
+      \opcode{\texttt{OP\_MUL}}} &&
+      \textcolor{gray!80!black}{\text{// $xy(x+y)$}} \\
+      &\textcolor{blue}{\opcode{\texttt{OP\_DUP}}
+        \opcode{\texttt{OP\_DUP}} \opcode{\texttt{OP\_ADD}}
+        \opcode{\texttt{OP\_DUP}} \opcode{\texttt{OP\_ADD}}
+      \opcode{\texttt{OP\_ADD}}} && \textcolor{gray!80!black}{\text{// $5z$}} \\
+      &\textcolor{green!60!black}{\opcode{\texttt{OP\_DUP}}
+      \opcode{\texttt{OP\_MUL}}}&&\textcolor{gray!80!black}{\text{// $w^2$}}
+    \end{align*}
+  \end{empheqboxed}
+\end{example}
+
 Bad news is that $\mathsf{Decompose}$ function is quite tricky to implement.
-Namely, we believe that there are several issues:
+Namely, there are several issues:
 \begin{itemize}
-  \item Decomposition must be valid, meaning each $f_j$ must be valid itself.
+  \item \textit{Easy one:} Decomposition must be valid, meaning each
+    $f_j$ must be valid itself.
     For example, $f_j$ cannot contain unclosed \texttt{OP\_IF}'s. This issue is
     easily fixed through a careful implementation of the splitting mechanism:
     for instance, whenever the number of \texttt{OP\_IF}'s and
     $\texttt{OP\_NOTIF}$'s is not equal to the number of \texttt{OP\_ENDIF}'s,
     we continue the current shard until the balance is restored.
-  \item Despite that each $f_j$ might be small, not necessarily $z_j$ is. In
+  \item \textit{Fundamental one:} Despite that each $f_j$ might be
+    small, not necessarily $z_j$ is. In
     other words, optimizing the size of each $f_j$ does not result in optimizing
     the size of $z_j$. Moreover, in the further sections, we show that
     optimizing the size of intermediate states is, in fact, a much more tricky
@@ -387,10 +442,13 @@ Namely, we believe that there are several issues:
   \item Some of $z_j$'s might contain the same repetitive pieces: for example,
     the lookup table for certain algorithms or the number binary/$w$-width
     decomposition for arithmetic. We believe that there must be an optimal
-    method to store commitments.
+    method to store commitments, reducing the cost of storing such pieces.
+    Further, in \Cref{section:takeaways}, we propose one possible solution to
+    tackle this issue.
 \end{itemize}
 
-However, the default version proceeds as follows: suppose our script is of form
+However, the default and most basic version proceeds as follows:
+suppose our script is of form
 $f = \{ \elem{s_1} \elem{s_2} \ldots \elem{s_k} \}$ where $\elem{s_j}$ is either
 an \texttt{OP\_CODE} or an element in the stack (added via, for example,
 \texttt{OP\_PUSHBYTES}). Then, we start splitting the program from left to right
@@ -404,35 +462,59 @@ $\lceil k/L \rceil$ shards each of size $L$.
 The basic version, though, does not guarantee the optimal intermediate stack
 sizes. One of the proposals to improve the splitting mechanism is to make
 program automatically choose the optimal size. In other words, we make the
-parameter $L$ variable and try to find the optimal $L$ that minimizes the
-certain ``metric''. What is this metric?
+parameter $L$ variable and try to find the optimal $L=\hat{L}$ that
+minimizes the
+certain ``metric''. What is this metric? More importantly, what exactly are
+we trying to eventually minimize?
 
-Since we want to potentially disprove the equality $z_{j+1} = f_j(z_j)$, the
-cost of such disproof is the total size of $z_j$, $z_{j+1}$ and the shard $f_j$.
-Denote the size of the script/state by $|\star|$. Then, we want to minimize some
-sort of ``average'' of $\alpha(|z_j| + |z_{j+1}|) + |f_j|$. The factor $\alpha$
-is introduced since, besides the cost of storing $z_j$, we also need to
-\textit{commit} to these values which, as we will see, significantly increases
-the cost of a disprove script. In other words, $\alpha$ is a considerable factor
-in practice: currently, our estimate suggests $\alpha \approx 1000$.
+The most expensive part of the \textit{BitVM2} flow is the
+\texttt{DisproveScript}.
+Now, consider the following proposition which specifies how to
+calculate the $\texttt{DisproveScript[}j\texttt{]}$ size.
 
-Then, depending on the goal, we might choose different criteria of
-``averaging'':
+\begin{proposition}
+  Suppose the splitting mechanism splitted $f$ into shards $f_1,\dots,f_n$, and
+  the corresponding intermediate states are $z_0,\dots,z_n$. Then,
+  the size in bytes
+  of the $\texttt{DisproveScript[}j\texttt{]}$ can be approximately found as
+  \begin{equation*}
+    \gamma(|z_j| + |z_{j+1}|) + |f_j|,
+  \end{equation*}
+  where $\gamma \in \mathbb{R}_{\geq 0}$ is the factor that
+  represents the weight of the commitment.
+\end{proposition}
+
+\textbf{Reasoning.} Since the \texttt{DisproveScript} potentially
+allows the challenger
+to prove that $z_{j+1} \neq f_j(z_j)$, the script must store the (a) commitments
+to $z_i$ and $z_{i+1}$, and (b) the shard $f_i$ itself. The size of
+the commitment
+includes the size of signature verification, which is $\gamma$ times the size of
+the state (since one needs to sign each limb separately, more on that
+in \Cref{sec:lamport-signature}).
+Note that $\gamma$ is a considerable factor in practice:
+currently, our estimate suggests $\gamma \approx 1000$, so the commitment
+storage significantly increases the cost of the
+\texttt{DisproveScript} (sometimes even more than the shard $f_i$ itself).
+
+This motivates us to minimize a certain``average'' of $\gamma(|z_j| +
+|z_{j+1}|) + |f_j|$.
+Depending on the goal, we might choose different criteria of ``averaging'':
 \begin{itemize}
   \item \textbf{Maximal size}. Suppose we want to minimize the cost of the
     worst-case scenario. Suppose after the launching the splitting mechanism on
     the shard size $L$ we get $k_L$ shards $f_{L,1},\dots,f_{L,k_L}$ with
-    intermediate states $z_{L,0},\dots,z_{L,k_L}$. Then, we choose $L$ to be:
+    intermediate states $z_{L,0},\dots,z_{L,k_L}$. Then, we choose:
     \begin{equation*}
       \hat{L} := \argmin_{0 \leq L \leq L_{\max}} \left\{ \max_{ 0
-        \leq j < k_L } \left\{ \alpha(|z_{L,j}| + |z_{L,j+1}|) +
+        \leq j < k_L } \left\{ \gamma(|z_{L,j}| + |z_{L,j+1}|) +
       |f_{L,j}| \right\} \right\}\;.
     \end{equation*}
   \item \textbf{Average size}. Suppose we want to minimize the average cost of
     disproof. Then, we choose $L$ to be:
     \begin{equation*}
       \hat{L} := \argmin_{0 \leq L \leq L_{\max}} \left\{
-        \frac{1}{k_L} \sum_{0 \leq j < k_L} \left( \alpha(|z_{L,j}| +
+        \frac{1}{k_L} \sum_{0 \leq j < k_L} \left( \gamma(|z_{L,j}| +
       |z_{L,j+1}|) + |f_{L,j}| \right) \right\}\;.
     \end{equation*}
 \end{itemize}
@@ -444,24 +526,29 @@ can significantly differ, which the automatic splitting can easily miss.
 The ultimate solution would be to check every possible splitting and choose the
 one that minimizes the cost of disproof. However, this is not feasible in
 practice, as the number of possible splittings is enormous (even, say, for the
-fixed number of shards).
+fixed number of shards). For that reason, the best splitting approach
+is most likely the manual careful optimization.
 
 \subsubsection{Current State}
-We implemented the basic splitting mechanism that finds $f_1,\dots,f_k$ of
+We implemented both the basic and fuzzy splitting mechanism that
+finds $f_1,\dots,f_n$ of
 almost equal size (which can be specified). It already produces valid shards and
 intermediate states on all of the following scripts:
 \begin{itemize}
   \item \textbf{Big Integer Addition} (of any bitsize).
-  \item \textbf{Big Integer Multiplication} (of any bitsize).
+  \item \textbf{Big Integer Multiplication} (of any bitsize). In
+    particular, we implemented the \texttt{u32} multiplication (which
+    is a ``sorta'' equivalent of disabled \texttt{OP\_MUL}).
   \item \textbf{SHA-256} hash function.
+  \item \textbf{BitVM-friendly Big Integer Multiplication} (of any
+    bitsize). We will further introduce what ``BitVM-friendliness'' means.
   \item \textbf{Square Fibonacci Sequence Demo}.
-  \item \textbf{\texttt{u32} Multiplication}.
 \end{itemize}
 
 We will explore the last two functions in more detail a bit later. All the
 current implementation of test scripts can be found through the link below:
 \begin{center}
-  \url{https://github.com/distributed-lab/bitvm2-splitter/tree/main/bitcoin-testscripts}
+  \url{https://github.com/distributed-lab/nero}
 \end{center}
 
 \section{Assert Transaction}\label{sec:assert-tx}
@@ -569,9 +656,9 @@ $\sigma_j$, $\sigma_{j-1}$ to the stack in the \texttt{scriptSig}, making the
 
 where \texttt{OP\_WINTERNITZVERIFY} is the verification of the
 Winternitz signature (commitment), described in Bitcoin Script (as
-Bitcoin Script does not have a built-in \texttt{OP\_CODE} for
+  Bitcoin Script does not have a built-in \texttt{OP\_CODE} for
 Winternitz signatures)\footnote{Its implementation can be found here:
-  \url{https://github.com/distributed-lab/bitvm2-splitter/blob/feature/winternitz/bitcoin-winternitz/src/lib.rs}.}.
+\url{https://github.com/distributed-lab/bitvm2-splitter/blob/feature/winternitz/bitcoin-winternitz/src/lib.rs}.}.
 
 \subsubsection{Winternitz Signatures in Bitcoin
 Script}\label{sec:winternitz-in-bitcoin-script}
@@ -709,11 +796,11 @@ signature verification, $2d \times N$ opcodes are used. Furthermore, for
 message recovery, $2\sum_{i = 0}^{n_0} i w$ opcodes are added too. Also,
 note that $2 \sum_{i = 0}^{n_0} i w = w n_0 (n_0+1) \approx w n_0^2$, so the
 total script size, excluding utility opcodes, will be at least roughly
-$n_H N + 2 dN + w n_0^2$.
+$n_HN + 2 dN + w n_0^2$.
 
 For script's input stack elements, the size of encoding
 $\mathsf{Enc}(z_j)$ and corresponding signature $\sigma_j$, as each limb
-can be stored only as a whole byte, is around $N + n_H N = (1+n_H)N$
+can be stored only as a whole byte, is around $N + n_HN = (1+n_H)N$
 bytes. So the total size of the largest part of a disprove transaction
 --- \texttt{witness}, is roughly $2N(n_H + d) + wn_0^2$. The specific sizes
 for different $d$ can be seen in \Cref{tab:winternitz-script-size}.
@@ -930,25 +1017,27 @@ introduces multiple paths of interaction between prover (operator) and
 verifier (comittee):
 
 \begin{itemize}
-\item \texttt{Claim} --- a transaction with the initial statement
-  $f(x) = y$ assertion without any commitments to intermidiate states.
-\item \texttt{OptimisticPayout} --- a transaction that, without any
-  dispute, prover $\mathcal{P}$ uses to spend the asserted in \texttt{Claim}
-  amount.
-\item \texttt{Challenge} --- after publishing the \texttt{Challenge}
-  transactions, the \texttt{OptimisticPayout} dispute resolving is
-  blocked, so operator \textbf{MUST} publish the \texttt{Assert}
-  transaction.
-\item \texttt{Assert} --- the transaction that publishes all commitments
-  $\sigma_1, \ldots, \sigma_n$ to intermidiate states
-  $z_1, \ldots, z_n$ and opens the ability for verifier $\mathcal{V}$ to punish the
-  prover $\mathcal{P}$ if program execution was invalid.
-\item \texttt{Disprove} --- a transaction that spends \texttt{Assert}
-  one if one of the program chunks published by verifier $\mathcal{V}$ invalid.
-\item \texttt{Payout} --- a transaction that returns from
-  \texttt{Assert} one staked amount back to prover $\mathcal{P}$ and is
-  spendable after some time if verifier $\mathcal{V}$ can't find an invalid
-  program chunk.
+  \item \texttt{Claim} --- a transaction with the initial statement
+    $f(x) = y$ assertion without any commitments to intermidiate states.
+  \item \texttt{OptimisticPayout} --- a transaction that, without any
+    dispute, prover $\mathcal{P}$ uses to spend the asserted in \texttt{Claim}
+    amount.
+  \item \texttt{Challenge} --- after publishing the \texttt{Challenge}
+    transactions, the \texttt{OptimisticPayout} dispute resolving is
+    blocked, so operator \textbf{MUST} publish the \texttt{Assert}
+    transaction.
+  \item \texttt{Assert} --- the transaction that publishes all commitments
+    $\sigma_1, \ldots, \sigma_n$ to intermidiate states
+    $z_1, \ldots, z_n$ and opens the ability for verifier
+    $\mathcal{V}$ to punish the
+    prover $\mathcal{P}$ if program execution was invalid.
+  \item \texttt{Disprove} --- a transaction that spends \texttt{Assert}
+    one if one of the program chunks published by verifier
+    $\mathcal{V}$ invalid.
+  \item \texttt{Payout} --- a transaction that returns from
+    \texttt{Assert} one staked amount back to prover $\mathcal{P}$ and is
+    spendable after some time if verifier $\mathcal{V}$ can't find an invalid
+    program chunk.
 \end{itemize}
 
 To emulate covenants out implementations uses interactive
@@ -960,30 +1049,37 @@ detail in next sections.
 \tikzset{
   claimtx/.pic = {
     % Draw the transaction box
-    \node[rounded corners, minimum width=3.5cm, minimum height=2.5cm, fill=gray!30, thick, draw=gray]
+    \node[rounded corners, minimum width=3.5cm, minimum height=2.5cm,
+    fill=gray!30, thick, draw=gray]
     (cltxbody) at (0,0) {};
     % Draw the label of tx
     \node[above] at (cltxbody.north) {\texttt{Claim}};
     % Draw the input
-    \node[rounded corners, minimum width=2cm, minimum height=1cm, fill=green!30, thick, draw=green]
+    \node[rounded corners, minimum width=2cm, minimum height=1cm,
+    fill=green!30, thick, draw=green]
     (input) at (-1.2,0) {$*, x$ ($d$ \bitcoin)};
     \node[left] at (input.west) {$\mathcal{P}$};
     % Draw the outputs
-    \node[rounded corners, minimum width=2cm, minimum height=1cm, fill=blue!30, thick, draw=blue]
+    \node[rounded corners, minimum width=2cm, minimum height=1cm,
+    fill=blue!30, thick, draw=blue]
     (cloutput1) at (1.2,0.2) {$d$ \bitcoin};
-    \node[rounded corners, minimum width=2cm, minimum height=1cm, fill=blue!30, thick, draw=blue]
+    \node[rounded corners, minimum width=2cm, minimum height=1cm,
+    fill=blue!30, thick, draw=blue]
     (cloutput2) at (1.2,-0.9) {0.00001 \bitcoin};
   },
   challengetx/.pic = {
     % Draw the transaction box
-    \node[rounded corners, minimum width=3.5cm, minimum height=2cm, fill=gray!30, thick, draw=gray]
+    \node[rounded corners, minimum width=3.5cm, minimum height=2cm,
+    fill=gray!30, thick, draw=gray]
     (chtxbody) at (0,0) {};
     % Draw the label of tx
     \node[above] at (chtxbody.north) {\texttt{Challenge}};
     % Draw the input
-    \node[rounded corners, minimum width=2cm, minimum height=1cm, fill=green!30, thick, draw=green]
+    \node[rounded corners, minimum width=2cm, minimum height=1cm,
+    fill=green!30, thick, draw=green]
     (chinput1) at (-1.5,0.2) {$\sigma_{\mathcal{P}}$ (0.00001 \bitcoin)};
-    \node[rounded corners, minimum width=2cm, minimum height=1cm, fill=green!30, thick, draw=green]
+    \node[rounded corners, minimum width=2cm, minimum height=1cm,
+    fill=green!30, thick, draw=green]
     (input) at (-1.5,-1) {$*$ ($c$ \bitcoin)};
     % show that this input is crowdfunded
     \node[left] at (input.west) {\texttt{Crowdfunded}};
@@ -998,62 +1094,80 @@ detail in next sections.
   },
   payoutoptimistictx/.pic = {
     % Draw the transaction box
-    \node[rounded corners, minimum width=3.5cm, minimum height=2cm, fill=gray!30, thick, draw=gray]
+    \node[rounded corners, minimum width=3.5cm, minimum height=2cm,
+    fill=gray!30, thick, draw=gray]
     (optxbody) at (0,0) {};
     % Draw the label of tx
     \node[above] at (optxbody.north) {\texttt{OptimisticPayout}};
     % Draw the input
-    \node[rounded corners, minimum width=2cm, minimum height=1cm, fill=green!30, thick, draw=green]
-    (opinput1) at (-1.5,0.2) {$\sigma_{\mathcal{V} + \mathcal{P}}$ ($d$ \bitcoin)};
-    \node[rounded corners, minimum width=2cm, minimum height=1cm, fill=green!30, thick, draw=green]
+    \node[rounded corners, minimum width=2cm, minimum height=1cm,
+    fill=green!30, thick, draw=green]
+    (opinput1) at (-1.5,0.2) {$\sigma_{\mathcal{V} + \mathcal{P}}$
+    ($d$ \bitcoin)};
+    \node[rounded corners, minimum width=2cm, minimum height=1cm,
+    fill=green!30, thick, draw=green]
     (opinput2) at (-1.5,-0.9) {$\sigma_{\mathcal{P}}$ (0.00001 \bitcoin)};
     % Draw output
-    \node[rounded corners, minimum width=2cm, minimum height=1cm, fill=blue!30, thick, draw=blue]
+    \node[rounded corners, minimum width=2cm, minimum height=1cm,
+    fill=blue!30, thick, draw=blue]
     (opoutput1) at (1.5,0.2) {$d$ \bitcoin};
     \node[right] at (opoutput1.east) {$\mathcal{P}$};
   },
   asserttx/.pic = {
     % Draw the transaction box
-    \node[rounded corners, minimum width=4.5cm, minimum height=2cm, fill=gray!30, thick, draw=gray]
+    \node[rounded corners, minimum width=4.5cm, minimum height=2cm,
+    fill=gray!30, thick, draw=gray]
     (astxbody) at (0,0) {};
     % Draw the label of tx
     \node[above] at (astxbody.north) {\texttt{Assert}};
     % Draw the input
-    \node[rounded corners, minimum width=2cm, minimum height=1cm, fill=green!30, thick, draw=green]
-    (asinput) at (-1.3,0.2) {$\sigma_{\mathcal{V} + \mathcal{P}}; \sigma_1, \ldots, \sigma_n$ ($d$ \bitcoin)};
+    \node[rounded corners, minimum width=2cm, minimum height=1cm,
+    fill=green!30, thick, draw=green]
+    (asinput) at (-1.3,0.2) {$\sigma_{\mathcal{V} + \mathcal{P}};
+    \sigma_1, \ldots, \sigma_n$ ($d$ \bitcoin)};
     % Draw the outputs
-    \node[rounded corners, minimum width=2cm, minimum height=1cm, fill=blue!30, thick, draw=blue]
+    \node[rounded corners, minimum width=2cm, minimum height=1cm,
+    fill=blue!30, thick, draw=blue]
     (asoutput) at (1.8,0.2) {$d$ \bitcoin};
   },
   payouttx/.pic = {
     % Draw the transaction box
-    \node[rounded corners, minimum width=3.5cm, minimum height=1.5cm, fill=gray!30, thick, draw=gray]
+    \node[rounded corners, minimum width=3.5cm, minimum height=1.5cm,
+    fill=gray!30, thick, draw=gray]
     (ptxbody) at (0,0) {};
     % Draw the label of tx
     \node[above] at (ptxbody.north) {\texttt{Payout}};
     % Draw the input
-    \node[rounded corners, minimum width=2cm, minimum height=1cm, fill=green!30, thick, draw=green]
-    (pinput) at (-1.5,0) {$\sigma_{\mathcal{V} + \mathcal{P}}; \sigma_{\mathcal{P}}$ ($d$ \bitcoin)};
+    \node[rounded corners, minimum width=2cm, minimum height=1cm,
+    fill=green!30, thick, draw=green]
+    (pinput) at (-1.5,0) {$\sigma_{\mathcal{V} + \mathcal{P}};
+    \sigma_{\mathcal{P}}$ ($d$ \bitcoin)};
     % Draw output
-    \node[rounded corners, minimum width=2cm, minimum height=1cm, fill=blue!30, thick, draw=blue]
+    \node[rounded corners, minimum width=2cm, minimum height=1cm,
+    fill=blue!30, thick, draw=blue]
     (poutput) at (1.5,0) {$d$ \bitcoin};
     \node[right] at (poutput.east) {$\mathcal{P}$};
   },
   disprovetx/.pic = {
     % Draw the transaction box
-    \node[rounded corners, minimum width=5cm, minimum height=2cm, fill=gray!30, thick, draw=gray]
+    \node[rounded corners, minimum width=5cm, minimum height=2cm,
+    fill=gray!30, thick, draw=gray]
     (dtxbody) at (0,0) {};
     % Draw the label of tx
     \node[above] at (dtxbody.north) {\texttt{Disprove[#1]}};
     % Draw the input
-    \node[rounded corners, minimum width=2cm, minimum height=1cm, fill=green!30, thick, draw=green]
+    \node[rounded corners, minimum width=2cm, minimum height=1cm,
+    fill=green!30, thick, draw=green]
     (dinput) at (-1.5,0.2)
-    {$\sigma_{\mathcal{V} + \mathcal{P}}; \sigma_{#1}, \sigma_{\the\numexpr#1+1\relax},  z_{#1}, z_{\the\numexpr#1+1\relax}$ ($d$ \bitcoin)};
+    {$\sigma_{\mathcal{V} + \mathcal{P}}; \sigma_{#1},
+      \sigma_{\the\numexpr#1+1\relax},  z_{#1},
+    z_{\the\numexpr#1+1\relax}$ ($d$ \bitcoin)};
     % Draw output
     \node[rounded corners, minimum width=2cm, minimum height=1cm, fill=blue!30]
     (doutput1) at (2.5,0.2) {$b$ \bitcoin};
     \node[right] at (doutput1.east) {\texttt{Burn}};
-    \node[rounded corners, minimum width=2cm, minimum height=1cm, fill=blue!30, thick, draw=blue]
+    \node[rounded corners, minimum width=2cm, minimum height=1cm,
+    fill=blue!30, thick, draw=blue]
     (doutput2) at (2.5,-0.9) {$a$ \bitcoin};
     \node[right] at (doutput2.east) {$\mathcal{V}$};
 
@@ -1063,19 +1177,23 @@ detail in next sections.
   },
   disproventx/.pic = {
     % Draw the transaction box
-    \node[rounded corners, minimum width=5cm, minimum height=2cm, fill=gray!30, thick, draw=gray]
+    \node[rounded corners, minimum width=5cm, minimum height=2cm,
+    fill=gray!30, thick, draw=gray]
     (dtxbody) at (0,0) {};
     % Draw the label of tx
     \node[above] at (dtxbody.north) {\texttt{Disprove[n-1]}};
     % Draw the input
-    \node[rounded corners, minimum width=2cm, minimum height=1cm, fill=green!30, thick, draw=green]
+    \node[rounded corners, minimum width=2cm, minimum height=1cm,
+    fill=green!30, thick, draw=green]
     (dinput) at (-1.5,0.2)
-    {$\sigma_{\mathcal{V} + \mathcal{P}}; \sigma_{n-1}, \sigma_{n},  z_{n-1}, z_{n}$ ($d$ \bitcoin)};
+    {$\sigma_{\mathcal{V} + \mathcal{P}}; \sigma_{n-1}, \sigma_{n},
+    z_{n-1}, z_{n}$ ($d$ \bitcoin)};
     % Draw output
     \node[rounded corners, minimum width=2cm, minimum height=1cm, fill=blue!30]
     (doutput1) at (2.5,0.2) {$b$ \bitcoin};
     \node[right] at (doutput1.east) {\texttt{Burn}};
-    \node[rounded corners, minimum width=2cm, minimum height=1cm, fill=blue!30, thick, draw=blue]
+    \node[rounded corners, minimum width=2cm, minimum height=1cm,
+    fill=blue!30, thick, draw=blue]
     (doutput2) at (2.5,-0.9) {$a$ \bitcoin};
     \node[right] at (doutput2.east) {$\mathcal{V}$};
 
@@ -1091,8 +1209,10 @@ detail in next sections.
     \pic [at={(0,0)}] {claimtx};
 
     % create a spending branches as a romb
-    \node[rounded corners, fill=black, minimum width=1cm, minimum height=1cm, text=white]
-    (cloutput2spending) at ($(cloutput2.east) + (2.5, 0)$) {\texttt{P2TR (key-path)}};
+    \node[rounded corners, fill=black, minimum width=1cm, minimum
+    height=1cm, text=white]
+    (cloutput2spending) at ($(cloutput2.east) + (2.5, 0)$)
+    {\texttt{P2TR (key-path)}};
 
     % connect Claim challenge output and spending branch
     \draw[-{Stealth[length=2mm]},thick] (cloutput2) -- (cloutput2spending);
@@ -1100,42 +1220,54 @@ detail in next sections.
     % add Challenge tx
     \pic [at={($(cloutput2spending.east) + (4.5,-0.45)$)}] {challengetx};
     % connect Claim output and Challenge input
-    \draw[-{Stealth[length=2mm]},red,thick] ($(cloutput2spending.east) - (0,0.25)$) -- (chinput1.west);
+    \draw[-{Stealth[length=2mm]},red,thick]
+    ($(cloutput2spending.east) - (0,0.25)$) -- (chinput1.west);
 
     % Add branch for optimistic payout and assert tx
-    \node[rounded corners, fill=black, minimum width=1cm, minimum height=1cm, text=white]
-    (cloutput1spending) at ($(cloutput1.east) + (2.5,0)$) {\texttt{P2TR (script-path)}};
+    \node[rounded corners, fill=black, minimum width=1cm, minimum
+    height=1cm, text=white]
+    (cloutput1spending) at ($(cloutput1.east) + (2.5,0)$)
+    {\texttt{P2TR (script-path)}};
     % connect Claim output and Spending branch
     \draw[-{Stealth[length=2mm]},thick] (cloutput1) -- (cloutput1spending);
 
     % Add Optimistic Payout Script box
-    \node[rounded corners, fill=blue!70, rotate=90, minimum width=1cm, minimum height=1cm, text=white, thick, draw=blue]
-    (clopscript) at ($(cloutput1spending.north) + (-0.75,3)$) {\texttt{OptimisticPayoutScript}};
+    \node[rounded corners, fill=blue!70, rotate=90, minimum
+    width=1cm, minimum height=1cm, text=white, thick, draw=blue]
+    (clopscript) at ($(cloutput1spending.north) + (-0.75,3)$)
+    {\texttt{OptimisticPayoutScript}};
     % connect spending branch and Optimistic Payout Script
-    \draw[-,blue,thick] ($(cloutput1spending.north) + (-0.75,0)$) -- (clopscript.west);
+    \draw[-,blue,thick] ($(cloutput1spending.north) + (-0.75,0)$) --
+    (clopscript.west);
 
     % Add AssertScript box
-    \node[rounded corners, fill=red!50, rotate=90, minimum width=1cm, minimum height=1cm, thick, draw=red]
-    (classertscript) at ($(cloutput1spending.north) + (+0.75,2)$) {\texttt{AssertScript}};
+    \node[rounded corners, fill=red!50, rotate=90, minimum width=1cm,
+    minimum height=1cm, thick, draw=red]
+    (classertscript) at ($(cloutput1spending.north) + (+0.75,2)$)
+    {\texttt{AssertScript}};
     % connect spending branch and Assert Script
-    \draw[-,red,thick] ($(cloutput1spending.north) + (+0.75,0)$) -- (classertscript.west);
+    \draw[-,red,thick] ($(cloutput1spending.north) + (+0.75,0)$) --
+    (classertscript.west);
 
-    
+
     % draw an optimistic payout transaction
     \pic [at={(14,9)}] {payoutoptimistictx};
 
-    % draw vertical line to connect Claim challenge output and Optimistic Payout input
+    % draw vertical line to connect Claim challenge output and
+    % Optimistic Payout input
     \draw[-,blue,thick]
-    ($(cloutput2spending.east) - (0,-0.25)$) -- ($(cloutput2spending.east) - (-0.6, -0.25)$);
+    ($(cloutput2spending.east) - (0,-0.25)$) --
+    ($(cloutput2spending.east) - (-0.6, -0.25)$);
     \draw[-,blue,thick]
     ($(cloutput2spending.east) - (-0.6, -0.25)$)
     -- ({$(cloutput2spending.east) - (-0.6, -0.25)$} |- {opinput2.west});
     \draw[-{Stealth[length=2mm]},blue,thick]
     ({$(cloutput2spending.east) - (-0.6, -0.25)$} |- {opinput2.west})
     -- (opinput2.west);
-    
-    
-    % draw vertical line from payout optimistic script to later Optimistic Payout input
+
+
+    % draw vertical line from payout optimistic script to later
+    % Optimistic Payout input
     \draw[-,blue,thick]
     ($(clopscript.east)$) -- (clopscript.east |- opinput1.west);
     \draw[-{Stealth[length=2mm]},blue,thick] (clopscript.east |- opinput1.west)
@@ -1147,56 +1279,76 @@ detail in next sections.
     % draw vertical line to connect AssertScript and Assert input
     \draw[-,red,thick]
     ($(classertscript.east)$) -- (classertscript.east |- asinput.west);
-    \draw[-{Stealth[length=2mm]},red,thick] (classertscript.east |- asinput.west) -- (asinput.west);
+    \draw[-{Stealth[length=2mm]},red,thick] (classertscript.east |-
+    asinput.west) -- (asinput.west);
 
     % draw branch for Assert output
-    \node[rounded corners, fill=black, minimum width=1cm, minimum height=1cm, text=white]
-    (asoutputspending) at ($(asoutput.east) + (2.5,0)$) {\texttt{P2TR (script-path)}};
+    \node[rounded corners, fill=black, minimum width=1cm, minimum
+    height=1cm, text=white]
+    (asoutputspending) at ($(asoutput.east) + (2.5,0)$) {\texttt{P2TR
+    (script-path)}};
 
     % connect Assert output and Spending branch
     \draw[-{Stealth[length=2mm]},thick] (asoutput) -- (asoutputspending);
 
-    % draw payout script under spending branch for Assert output with small offset
-    \node[rounded corners, fill=blue!40, minimum width=1cm, minimum height=1cm, text=white, thick, draw=blue]
-    (payoutscript) at ($(asoutputspending.south) + (2,-1)$) {\texttt{PayoutScript}};
+    % draw payout script under spending branch for Assert output with
+    % small offset
+    \node[rounded corners, fill=blue!40, minimum width=1cm, minimum
+    height=1cm, text=white, thick, draw=blue]
+    (payoutscript) at ($(asoutputspending.south) + (2,-1)$)
+    {\texttt{PayoutScript}};
     % connect spending branch and Payout Script
     \draw[-,blue!40,thick] ($(asoutputspending.south) - (0.9, 0)$)
     -- ({$(asoutputspending.south) - (0.9, 0)$} |- {payoutscript.west});
-    \draw[-{Stealth[length=2mm]},blue!40,thick] ({$(asoutputspending.south) - (0.9, 0)$} |- {payoutscript.west})
+    \draw[-{Stealth[length=2mm]},blue!40,thick]
+    ({$(asoutputspending.south) - (0.9, 0)$} |- {payoutscript.west})
     -- (payoutscript.west);
 
-    % draw disprove scripts under spending branch for Assert output with small offset
-    \node[rounded corners, fill=red!40, minimum width=1cm, minimum height=1cm, thick, draw=red]
-    (dscript1) at ($(payoutscript.south) - (0, 0.6)$) {\texttt{DisproveScript[1]}};
+    % draw disprove scripts under spending branch for Assert output
+    % with small offset
+    \node[rounded corners, fill=red!40, minimum width=1cm, minimum
+    height=1cm, thick, draw=red]
+    (dscript1) at ($(payoutscript.south) - (0, 0.6)$)
+    {\texttt{DisproveScript[1]}};
 
-    \node[rounded corners, fill=red!40, minimum width=1cm, minimum height=1cm, thick, draw=red]
+    \node[rounded corners, fill=red!40, minimum width=1cm, minimum
+    height=1cm, thick, draw=red]
     (dscript2) at ($(dscript1.south) - (0, 0.6)$) {\texttt{DisproveScript[2]}};
 
-    \node[rounded corners, fill=red!40, minimum width=1cm, minimum height=1cm, thick, draw=red]
+    \node[rounded corners, fill=red!40, minimum width=1cm, minimum
+    height=1cm, thick, draw=red]
     (dscriptskip) at ($(dscript2.south) - (0, 0.6)$) {$\ldots$};
 
-    \node[rounded corners, fill=red!40, minimum width=1cm, minimum height=1cm, thick, draw=red]
-    (dscriptn) at ($(dscriptskip.south) - (0, 0.6)$) {\texttt{DisproveScript[n]}};
+    \node[rounded corners, fill=red!40, minimum width=1cm, minimum
+    height=1cm, thick, draw=red]
+    (dscriptn) at ($(dscriptskip.south) - (0, 0.6)$)
+    {\texttt{DisproveScript[n]}};
 
     % connect branch and disprove scripts
     \draw[-,red!40,thick] ($(asoutputspending.south) - (1.3, 0)$)
     -- ({$(asoutputspending.south) - (1.3, 0)$} |- {dscriptn.west});
-    \draw[-{Stealth[length=2mm]},red!40,thick] ({$(asoutputspending.south) - (1.3, 0)$} |- {dscriptn.west})
+    \draw[-{Stealth[length=2mm]},red!40,thick]
+    ({$(asoutputspending.south) - (1.3, 0)$} |- {dscriptn.west})
     -- (dscriptn.west);
     -- (dscriptskip.west);
-    \draw[-{Stealth[length=2mm]},red!40,thick] ({$(asoutputspending.south) - (1.3, 0)$} |- {dscript2.west})
+    \draw[-{Stealth[length=2mm]},red!40,thick]
+    ({$(asoutputspending.south) - (1.3, 0)$} |- {dscript2.west})
     -- (dscript2.west);
-    \draw[-{Stealth[length=2mm]},red!40,thick] ({$(asoutputspending.south) - (1.3, 0)$} |- {dscript1.west})
+    \draw[-{Stealth[length=2mm]},red!40,thick]
+    ({$(asoutputspending.south) - (1.3, 0)$} |- {dscript1.west})
     -- (dscript1.west);
 
     % draw payout tx on the same level as Optimistic Payout
     \pic [at={($(optxbody) + (10,0)$)}] {payouttx};
     % connect payout script and payout tx
-    \draw[-,blue!40,thick] (payoutscript.east) -- ($(payoutscript.east) + (1,0)$);
+    \draw[-,blue!40,thick] (payoutscript.east) --
+    ($(payoutscript.east) + (1,0)$);
     \draw[-,blue!40,thick] ($(payoutscript.east) + (1,0)$)
-    -- node[midway, above, sloped] {After timelock $\Delta_{A}$} ({$(payoutscript.east) + (1,0)$}
+    -- node[midway, above, sloped] {After timelock $\Delta_{A}$}
+    ({$(payoutscript.east) + (1,0)$}
     |- {pinput.west});
-    \draw[-{Stealth[length=2mm]},blue!40,thick] ({$(payoutscript.east) + (1,0)$} |- {pinput.west})
+    \draw[-{Stealth[length=2mm]},blue!40,thick]
+    ({$(payoutscript.east) + (1,0)$} |- {pinput.west})
     -- (pinput.west);
 
     % draw disprove txs
@@ -1205,39 +1357,45 @@ detail in next sections.
     \draw[-,red!40,thick] (dscript1.east) -- ($(dscript1.east) + (0.9,0)$);
     \draw[-,red!40,thick] ($(dscript1.east) + (0.9,0)$)
     -- ({$(dscript1.east) + (0.9,0)$} |- {dinput.west});
-    \draw[-{Stealth[length=2mm]},red!40,thick] ({$(dscript1.east) + (0.9,0)$} |- {dinput.west})
+    \draw[-{Stealth[length=2mm]},red!40,thick] ({$(dscript1.east) +
+    (0.9,0)$} |- {dinput.west})
     -- (dinput.west);
-    
+
     \pic [at={($(dtxbody) + (0,-3)$)}] {disprovetx={2}};
     \draw[-,red!40,thick] (dscript2.east) -- ($(dscript2.east) + (1.1,0)$);
     \draw[-,red!40,thick] ($(dscript2.east) + (1.1,0)$)
     -- ({$(dscript2.east) + (1.1,0)$} |- {dinput.west});
-    \draw[-{Stealth[length=2mm]},red!40,thick] ({$(dscript2.east) + (1.1,0)$} |- {dinput.west})
+    \draw[-{Stealth[length=2mm]},red!40,thick] ({$(dscript2.east) +
+    (1.1,0)$} |- {dinput.west})
     -- (dinput.west);
 
-    \node[rounded corners, minimum width=3cm, minimum height=1cm, fill=gray!30, thick, draw=gray]
+    \node[rounded corners, minimum width=3cm, minimum height=1cm,
+    fill=gray!30, thick, draw=gray]
     (dtxbody) at ($(dtxbody) + (0,-3)$) {\ldots};
-    
+
     \pic [at={($(dtxbody) + (0,-3)$)}] {disproventx};
     \draw[-,red!40,thick] (dscriptn.east) -- ($(dscriptn.east) + (0.8,0)$);
     \draw[-,red!40,thick] ($(dscriptn.east) + (0.8,0)$)
     -- ({$(dscriptn.east) + (0.8,0)$} |- {dinput.west});
-    \draw[-{Stealth[length=2mm]},red!40,thick] ({$(dscriptn.east) + (0.8,0)$} |- {dinput.west})
+    \draw[-{Stealth[length=2mm]},red!40,thick] ({$(dscriptn.east) +
+    (0.8,0)$} |- {dinput.west})
     -- (dinput.west);
   \end{tikzpicture}
   \caption[BitVM2 Transaction Graph]{BitVM2 transaction graph
-   p implementation in \nero. \textcolor{blue}{Blue} --- is
+    p implementation in \nero. \textcolor{blue}{Blue} --- is
     \texttt{OptimisticPayout} flow, \textcolor{red}{red} --- is start of
     the dispute with \texttt{Challenge} and \texttt{Assert}
     transactions, \textcolor{blue!30}{violet} --- is \texttt{Payout}
     flow, and \textcolor{red!30}{pink} --- is prover punishment.
     $\sigma_{\mathcal{P}}$ --- is provers Schnorr signature,
-    $\sigma_{\mathcal{P} + \mathcal{V}}$ --- is Musig2 multisignature of both prover and
-    verifier, $\sigma_1, \ldots, \sigma_n$ --- are Winternitz commitments (signatures)
+    $\sigma_{\mathcal{P} + \mathcal{V}}$ --- is Musig2 multisignature
+    of both prover and
+    verifier, $\sigma_1, \ldots, \sigma_n$ --- are Winternitz
+    commitments (signatures)
     on intermidiate states $z_1, \ldots, z_n$, $d$ --- staked by prover
     amount, $c$ --- crowdfunded amount for prover to publish Assert tx,
     $b$ --- configurable burn amount ($b < d$), $a$ --- reward for
-    punishing prover to verifier}\label{fig:txs-graph}
+  punishing prover to verifier}\label{fig:txs-graph}
 \end{figure}
 
 \subsection{Claim}\label{sec:claim-tx}
@@ -1252,42 +1410,48 @@ expected value, otherwise both $x$ and $y$ are published.
 Claim tranasctions has two outputs:
 
 \begin{itemize}
-\item \texttt{ClaimAssertOutput} --- \texttt{P2TR} address with two
-  alternative spending conditions and unspendable inner key:
-  \begin{itemize} 
-  \item \texttt{OptimisticPayoutScript} --- checks that timelock
-    $\Delta_B$ passed and expects aggregated Musig2 signature from both
-    parties.
-    \begin{empheqboxed}
-      \begin{align*}
-        &\elem{\Delta_B} \opcode{OP\_CHECKSEQUANCEVERIFY} \\
-        &\elem{\mathsf{pk}_{\mathcal{P} + \mathcal{V}}} \opcode{OP\_CHECKSIG}
-      \end{align*}
-    \end{empheqboxed}
+  \item \texttt{ClaimAssertOutput} --- \texttt{P2TR} address with two
+    alternative spending conditions and unspendable inner key:
+    \begin{itemize}
+      \item \texttt{OptimisticPayoutScript} --- checks that timelock
+        $\Delta_B$ passed and expects aggregated Musig2 signature from both
+        parties.
+        \begin{empheqboxed}
+          \begin{align*}
+            &\elem{\Delta_B} \opcode{OP\_CHECKSEQUANCEVERIFY} \\
+            &\elem{\mathsf{pk}_{\mathcal{P} + \mathcal{V}}}
+            \opcode{OP\_CHECKSIG}
+          \end{align*}
+        \end{empheqboxed}
 
-    where $\mathsf{pk}_{\mathcal{P} + \mathcal{V}}$ --- Musig2 aggregated Schnorr
-    $X$-only public key, $\Delta_B$ --- timelock in blocks (the default one
-    is around two weeks).
-  \item \texttt{AssertScript} --- checks Winternitz commitments
-    $\sigma_1, \ldots, \sigma_n$ for intermidiate states $z_1, \ldots, z_n$.
+        where $\mathsf{pk}_{\mathcal{P} + \mathcal{V}}$ --- Musig2
+        aggregated Schnorr
+        $X$-only public key, $\Delta_B$ --- timelock in blocks (the default one
+        is around two weeks).
+      \item \texttt{AssertScript} --- checks Winternitz commitments
+        $\sigma_1, \ldots, \sigma_n$ for intermidiate states $z_1, \ldots, z_n$.
 
-    \begin{empheqboxed}
-      \begin{align*}
-        & \elem{\mathsf{pk}_{\mathcal{P} + \mathcal{V}}} \opcode{OP\_CHECKSIGVERIFY} \\
-        & \elem{\mathsf{pk}_n} \opcode{OP\_WINTERNITZVERIFY} \opcode{OP\_DROP} \\
-        & \elem{\mathsf{pk}_{n-1}} \opcode{OP\_WINTERNITZVERIFY} \opcode{OP\_DROP} \\
-        & \ldots \\
-        & \elem{\mathsf{pk}_0} \opcode{OP\_WINTERNITZVERIFY}
-      \end{align*}
-    \end{empheqboxed}
-    where $\mathsf{pk}_{\mathcal{P} + \mathcal{V}}$ --- Musig2 aggregated Schnorr
-    $X$-only public key, $\mathsf{pk}_0, \ldots, \mathsf{pk}_n$ ---
-    Winternitz public keys for verification of commitments on
-    intermidiate states.
-  \end{itemize}
-\item \texttt{ClaimChallengeOutput} --- \texttt{P2TR} output with
-  \textit{key-path} only spent by \texttt{Challenge} or
-  \texttt{OptimisticPayout} transactions.
+        \begin{empheqboxed}
+          \begin{align*}
+            & \elem{\mathsf{pk}_{\mathcal{P} + \mathcal{V}}}
+            \opcode{OP\_CHECKSIGVERIFY} \\
+            & \elem{\mathsf{pk}_n} \opcode{OP\_WINTERNITZVERIFY}
+            \opcode{OP\_DROP} \\
+            & \elem{\mathsf{pk}_{n-1}} \opcode{OP\_WINTERNITZVERIFY}
+            \opcode{OP\_DROP} \\
+            & \ldots \\
+            & \elem{\mathsf{pk}_0} \opcode{OP\_WINTERNITZVERIFY}
+          \end{align*}
+        \end{empheqboxed}
+        where $\mathsf{pk}_{\mathcal{P} + \mathcal{V}}$ --- Musig2
+        aggregated Schnorr
+        $X$-only public key, $\mathsf{pk}_0, \ldots, \mathsf{pk}_n$ ---
+        Winternitz public keys for verification of commitments on
+        intermidiate states.
+    \end{itemize}
+  \item \texttt{ClaimChallengeOutput} --- \texttt{P2TR} output with
+    \textit{key-path} only spent by \texttt{Challenge} or
+    \texttt{OptimisticPayout} transactions.
 \end{itemize}
 
 \subsection{Optimistic Payout}\label{sec:optimistic-payout-tx}
@@ -1320,14 +1484,15 @@ other inputs can be added.
 Output amount $c$ in na\"\i{}ve approach is calculated as:
 
 \[
-  c = \mathsf{feerate} \cdot (w_{\mathsf{Assert}} + \max_{i \in \{1, \ldots, n\}}{w_{\mathsf{Disprove[i]}}})
+  c = \mathsf{feerate} \cdot (w_{\mathsf{Assert}} + \max_{i \in \{1,
+  \ldots, n\}}{w_{\mathsf{Disprove[i]}}})
 \]
 
 where $w_{\mathsf{Assert}}$ and $w_{\mathsf{Disprove[i]}}$ are weights
 of \texttt{Assert} and \texttt{Disprove} transactions respectively.
 
 \subsection{Assert, Payout and
-  Disprove}\label{sec:assert-payout-disprove-txs}
+Disprove}\label{sec:assert-payout-disprove-txs}
 
 They are discussed in detail in Section~\ref{sec:assert-tx}. The only
 added thing, that both scripts in \texttt{Assert} require aggregated
@@ -1344,10 +1509,12 @@ spend left Bitcoins as fee for parent \texttt{Assert} and
 \texttt{Claim} transactions if need so.
 
 \section{Exploring BitVM2 Potential using Toy
-  Examples}\label{sec:covenants-emulation}
+Examples}\label{sec:covenants-emulation}
 
 Finally, in this section, we explore the potential of \textit{BitVM2}
 using some toy
+Finally, in this section, we explore the potential and main problems
+of \textit{BitVM2} using some toy
 examples. We will consider the following functions:
 \begin{itemize}
   \item \textbf{\texttt{u32} Multiplication} --- a function that
@@ -1465,6 +1632,17 @@ the window due to such
 inefficiency and wait for the \texttt{OP\_CAT}? The answer is obviously no (for
 what other reason are we writing this paper?). We can still use
 \textit{BitVM2}, but we
+\begin{proposition}
+  Optimizing the intermediate states representation is crucial for the BitVM2.
+  Even if the program is split into small chunks, the cost of the commitment can
+  still be overwhelming.
+\end{proposition}
+
+This leads us to the question: can we throw \textit{BitVM2} out of
+the window due to such
+inefficiency and wait for the \texttt{OP\_CAT}? The answer is obviously no (for
+what other reason are we writing this paper?). We can still use
+\textit{BitVM2}, but we
 need to change the way we write the programs. We call such programs
 \textbf{BitVM-friendly functions}. We provide the first example below.
 
@@ -1498,9 +1676,9 @@ state transition function can be implemented as:
   \end{align*}
 \end{empheqboxed}
 
-The size of this transition is roughly \textit{270 kB} and it requires the
-storage of 18 elements in the stack, costing additional \textit{18 kB}. So the
-rough size of \texttt{DisproveScript} is \textbf{290 kB}, which is a lot, but
+The size of this transition is roughly \textit{270kB} and it requires the
+storage of 18 elements in the stack, costing additional \textit{18kB}. So the
+rough size of \texttt{DisproveScript} is \textbf{290kB}, which is a lot, but
 still manageable. In turn, consider the function $f_n$, written in Bitcoin
 script:
 \begin{empheqboxed}
@@ -1514,18 +1692,18 @@ script:
   \end{align*}
 \end{empheqboxed}
 
-For $n=128$, the size is roughly \textbf{35 MB}, which, in contrast, is not at
-all manageable. However, the decomposition of the function would make roughly
-$n$ scripts, each of size \textbf{290 kB}.
+For $n=128$, the size is roughly \textbf{35MB}, which is a lot. However, the
+decomposition of the function would make roughly $n$ scripts, each of size
+\textbf{290kB}.
 
 Additionally, notice that regardless of $n$, the size of the disprove scripts is
 always the same. Even if we take, say, $n=10000$, making the direct computation
 cost roughly $2\text{GB}$, we would have 10000 disprove transactions, each of
-size \textbf{290 kB}. Moreover, since the cost of storing the disprove scripts
+size \textbf{290kB}. Moreover, since the cost of storing the disprove scripts
 in the Taptree is negligible, \emph{it does not matter how many chunks we split
 the program into}.
 
-\section{Takeaways and Future Directions}
+\section{BitVM2-Friendly Scripts}\label{section:takeaways}
 
 All in all, we believe that, currently, in order to make
 \textit{BitVM2} practical, the
@@ -1542,7 +1720,7 @@ We give an informal definition below.
   \end{itemize}
 
   This way, the worst-case disprove script would cost $\max_{1 \leq j \leq
-  n}\left(|f_j| + \alpha(|z_j| + |z_{j-1}|)\right)$ for $\alpha \approx
+  n}\left(|f_j| + \gamma(|z_j| + |z_{j-1}|)\right)$ for $\gamma \approx
   1000$\footnote{This constant, after further optimizations, is subject to
   change.}. Note that the number of shards almost does not influence the cost
   since building the larger tree is typically not a problem.
@@ -1550,14 +1728,17 @@ We give an informal definition below.
 
 It is a question, though, whether such BitVM-friendly function exists for all
 the Groth16 ingredients. However, we believe that many functions can be
-rewritten in such a way. Take, for example, the big integer multiplication. A
-great cost of such method is storing the bit decomposition of the number. So, if
-we have an $N$-bit integer, the cost of storing the decomposition is roughly
-$\alpha N$ (currently, this corresponds to $N \, \text{kB}$). Well, that is a
-lot, especially for 254-bit long integers, which are currently used in the
-Groth16 verifier. Moreover, there is no efficient way to split the program to
-avoid storing the decomposition: you initialize the table at the very beginning
-and drop at the very end.
+rewritten in such a way. Take, for example, the double-and-add big integer
+multiplication\footnote{We acknowledge that current state-of-the-art uses
+  $w$-width decomposition or Karatsuba Multiplication, but the
+  problems mentioned
+further still persist in these approaches.}. A great cost of such method is
+storing the bit decomposition of the number. So, if we have an $N$-bit integer,
+the cost of storing the decomposition is roughly $\gamma N$ (currently, this
+corresponds to $N \, \text{kB}$). Well, that is a lot, especially for 254-bit
+long integers, which are currently used in the Groth16 verifier. Moreover, there
+is no efficient way to split the program to avoid storing the decomposition: you
+initialize the table at the very beginning and drop at the very end.
 
 So how to fix this? The answer is simple: manually construct the script so that
 at the end of each shard, the decomposition is dropped and $y$ is, therefore,
@@ -1571,39 +1752,189 @@ double-and-add method in a BitVM-friendly way.
 \begin{algorithm}
   \caption{BitVM-friendly double-and-add method}\label{alg:double_and_add}
   \Input{$x,y$ --- two \texttt{u32} integers being multiplied, $N$
-  --- bitsize of $y$, $s$ --- parameter to regulate the number of shards.}
+  --- bitsize of $y$.}
   \Output{Result of the multiplication $x \times y$}
 
-  \For{$i \in \{0,\dots,N/s\}$}{
+  $r \gets 0$
+
+  $t \gets x$
+
+  \For{$i \in \{0,\dots,N\}$}{
     \textcolor{blue!50!black}{\textbf{Start the shard $i$}}
 
-    Decompose $y$ into the binary form: $y={(y_0,\dots,y_{N-1})}_2$
+    \textcolor{blue!50!black}{Decompose $y$ into the binary form:
+    $y=(y_0,\dots,y_{N-1})_2$}
 
-    \For{$j \in \{0,\dots,s\}$}{
-      \If{$y_{is+j} = 1$}{
-        $r \gets r + t$
-      }
-
-      $t \gets 2 \times t$
+    \If{$y_i = 1$}{
+      $r \gets r + t$
     }
 
-    Recover $y$ back to the original form: $y \gets \sum_{i=0}^{N-1} y_i2^i$.
+    $t \gets 2 \times t$
 
-    \textcolor{blue!50!black}{\textbf{End shard $i$}}
+    \textcolor{orange!60!black}{Recover $y$ back to the original
+    form: $y \gets \sum_{i=0}^{N-1} y_i2^i$.}
+
+    \textcolor{orange!60!black}{\textbf{End shard $i$}}
   }
 
-  \Return{Integer $r$}
-\end{algorithm}\label{alg:double_and_add_bitvm_friendly}
+  \label{alg:double_and_add_bitvm_friendly}
+\end{algorithm}
+
+Why such script is BitVM-friendly? Consider the following statement.
+
+\begin{theorem}
+  The cost of $i^{\text{th}}$ \texttt{DisproveScript} of
+  BitVM-friendly double-and-add method above costs roughly $|g_i| +
+  2\gamma\lceil N/\ell \rceil + 4\gamma\lceil 2N/\ell \rceil$ bytes
+  (where $\ell=30$ is the limb bitsize), where $g_i$ is the script that:
+  \begin{enumerate}
+    \item Decomposes $y$ to the binary form.
+    \item Checks that the $i^{\text{th}}$ bit is $1$. If so, adds $t$
+      to $r$ and doubles $t$.
+    \item Recovers $y$ back to the original integer form.
+  \end{enumerate}
+
+  Note that typically $|g_i|$ is much smaller than $2\gamma\lceil
+  N/\ell \rceil + 4\gamma\lceil 2N/\ell \rceil$. In turn, this size
+  is significantly less than the cost of commitment to the lookup
+  table, which is $\gamma N$.
+\end{theorem}
+
+\textbf{Proof.} At the end of each shard, we store $r$, $t$, and $y$.
+Potentially, $r$ and $t$ are $2N$-bit integers, so the number of limbs to
+represent each of them is $\lceil 2N/\ell \rceil$. In turn, $y$ is an $N$-bit
+integer, and thus consists of $\lceil N/\ell\rceil$ limbs. Therefore, it takes
+$\gamma(\lceil N/\ell \rceil+2\lceil 2N/\ell \rceil)$ to commit to these
+values. However, the \texttt{DisproveScript} contains commitments to
+two states, so
+the total commitment size is twice this value: $\gamma(2\lceil 2N/\ell \rceil +
+\lceil N/\ell \rceil)$. Finally, add the size of the script $g_i$ to get the
+final result. \hfill $\square$
+
+\subsection*{Implementing BitVM-friendly Windowed Multiplication}
+
+Now, in this section, we implement the BitVM-friendly windowed multiplication
+using idea above. We first specify the basic windowed multiplication
+algorithm in \Cref{alg:windowed}.
+
+\begin{algorithm}
+  \caption{BitVM-friendly $w$-width windowed method for big integer
+  multiplication}\label{alg:windowed}
+  \Input{Two integers to multiply $x$ and $y$.}
+  \Output{Result of multiplication $x \times y$.}
+
+  Decompose $y$ to the $w$-width form: $(y_0,y_1,\dots,y_{L-1})_w$
+
+  Precompute values $\{0, x, 2x, 3x, \dots,(2^w-1)x\}$ (in other
+  words, implement the lookup table). Denote by $\mathcal{T}[j] =
+  [j]P$ -- referencing the lookup table at index $j$.
+
+  $q \gets 0$
+
+  \For{$i \in \{L-1,\dots,0\}$}{
+    \For{$\_ \in \{1,\dots,w\}$} {
+      $q \gets 2 \times q$
+    }
+
+    $q \gets q + \mathcal{T}[y_i]$
+  }
+
+  \Return{$q$}
+\end{algorithm}
+
+The main idea of the BitVM-friendly windowed multiplication is to split the
+program into shards, where at the end of each shard, we drop the lookup table,
+except for the element $x$, and restore $y$ from the $w$-width decomposition
+$(y_0,\dots,y_{L-1})_w$ as $y \gets \sum_{i=0}^{L-1}y_i2^{wi}$. Informally,
+the algorithm is described in \Cref{alg:windowed_bitvm_friendly}.
+
+\begin{algorithm}
+  \caption{$w$-width windowed method for big integer
+  multiplication}\label{alg:windowed_bitvm_friendly}
+  \Input{Two integers to multiply $x$ and $y$.}
+  \Output{Result of multiplication $x \times y$.}
+
+  $q \gets 0$
+
+  \For{$i \in \{L-1,\dots,0\}$}{
+    \textcolor{blue!50!black}{\textbf{Start the shard $L-1-i$}}
+
+    \textcolor{blue!50!black}{Decompose $y$ into the $w$-width form:
+    $y=(y_0,\dots,y_{L-1})_w$}
+
+    \textcolor{blue!50!black}{Create a lookup table $\mathcal{T}$ for $x$}
+
+    \For{$\_ \in \{1,\dots,w\}$} {
+      $q \gets 2 \times q$
+    }
+
+    $q \gets q + \mathcal{T}[y_i]$
+
+    \textcolor{orange!60!black}{Recover $y$ back to the original
+    form: $y \gets \sum_{i=0}^{L-1} y_i2^{wi}$.}
+
+    \textcolor{orange!60!black}{Restore $x$ from the lookup table
+    $\mathcal{T}$ and delete the rest.}
+
+    \textcolor{orange!60!black}{\textbf{End shard $L-1-i$}}
+  }
+
+  \textcolor{blue!50!black}{\textbf{Start the shard $L$}}
+
+  \textcolor{blue!50!black}{Drop $x$ and $y$}
+
+  \Return{$q$}
+\end{algorithm}
+
+The concrete implementation of this script can be found here:
+\begin{center}
+  \url{https://github.com/distributed-lab/nero/blob/main/bitcoin-testscripts/src/friendly/bigint_mul.rs}
+\end{center}
+
+Why is this script friendly? The logic here is the same as for the
+double-and-add algorithm.
+
+\begin{theorem}
+  The cost of $i^{\text{th}}$ \texttt{DisproveScript} of BitVM-friendly
+  $w$-window multiplication method above costs roughly $|g_i| +
+  4\gamma\lceil N/\ell \rceil + 2\gamma\lceil 2N/\ell \rceil$ bytes (where
+  $\ell=30$ is the limb bitsize), where $g_i$ is the script that:
+  \begin{enumerate}
+    \item Decomposes $y$ to the $w$-width form and builds the lookup
+      table $\mathcal{T}$.
+    \item Performs $q \gets 2^{w}q$ operation and adds
+      $\mathcal{T}[y_i]$ to $q$.
+    \item Recovers $x$ and $y$ back to the original form while
+      dropping $\mathcal{T}$ and decomposition.
+  \end{enumerate}
+
+  Note that typically $|g_i|$ is much smaller than $4\gamma\lceil
+  N/\ell \rceil + 2\gamma\lceil 2N/\ell \rceil$. In turn, this size
+  is significantly less than the cost of commitment to the lookup
+  table and decomposition, which is $\gamma (2^w-1) \lceil N/\ell
+  \rceil + \gamma \lceil N/w \rceil$.
+\end{theorem}
+
+\textbf{Proof.} The state consists of two $N$-bit integers $x$ and $y$, together
+with a $2N$-bit temporary variable $q$. Since we need two states to represent
+the \texttt{DisproveScript}, the total cost is $2\gamma\lceil N/\ell \rceil +
+4\gamma\lceil 2N/\ell \rceil$. Finally, add the size of the script $g_i$ to get
+the result.
+
+Why is this better? Previously, we needed to commit to $2^{w}-1$ $N$-bit
+integers, which constitute the lookup table $\mathcal{T}$, which takes $\gamma
+(2^w-1)\lceil N/\ell \rceil$ bytes to commit. Add $\gamma\lceil N/w \rceil$ to
+account for the decomposition of $y$. \hfill $\square$
+
+\subsection*{Future Directions}
 
 That being said, our future directions are the following:
 \begin{itemize}
-  \item Try writing the aforementioned algorithm in the BitVM-friendly way.
-  \item Experiment whether $w$-width decomposition might make multiplication
-    more friendly.
-  \item Implement the cost-effective version of the architecture
-    (Section 5.3 in~\cite{bitvm2}).
+  \item Implement the cost-effective version of the architecture (Section 5.3 in
+    \cite{bitvm2}).
   \item Run the architecture with the simple demo function verification on the
     Bitcoin mainnet.
+  \item Implement more BitVM-friendly functions and analyze their cost.
 \end{itemize}
 
 \printbibliography{}
